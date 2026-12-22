@@ -14,7 +14,8 @@ public record ProductSkuResponseDto(
         int volumeMl,
         double abvPercentage,
         BigDecimal price,
-        int stockQuantity
+        int stockQuantity,
+        boolean available
 ) {
     public static ProductSkuResponseDto from(ProductSKU sku){
         return new ProductSkuResponseDto(
@@ -25,7 +26,8 @@ public record ProductSkuResponseDto(
                 sku.getVolumeMl(),
                 sku.getAbvPercentage(),
                 sku.getPrice(),
-                sku.getStockQuantity()
+                sku.getStockQuantity(),
+                sku.isAvailable()
         );
 
     }

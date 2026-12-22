@@ -240,7 +240,7 @@ public class OrderService {
 
         Address a = order.getDeliveryAddress();
         AddressResponseDto addressDto = new AddressResponseDto(
-                a.getId(), a.getLabel(), a.getLine1(), a.getCity(), a.getPincode(), a.getLatitude(), a.getLongitude()
+                a.getId(), a.getLabel(), a.getStreet(), a.getCity(), a.getPincode(), a.getLatitude(), a.getLongitude(),a.isDefault()
         );
 
         return new OrderResponseDto(

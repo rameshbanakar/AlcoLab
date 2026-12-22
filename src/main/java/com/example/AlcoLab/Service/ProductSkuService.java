@@ -37,7 +37,7 @@ public class ProductSkuService {
         sku.setAbvPercentage(request.abvPercentage());
         sku.setPrice(request.price());
         sku.setStockQuantity(request.stockQuantity());
-
+        sku.setAvailable(request.available());
         return toSkuDto(productSkuRepository.save(sku));
     }
 

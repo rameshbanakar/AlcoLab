@@ -17,7 +17,7 @@ public class Address extends BaseEntity {
     private User user;
 
     private String label; // "Home", "Work"
-    private String line1;
+    private String street;
     private String city;
     private String pincode;
 
@@ -26,4 +26,7 @@ public class Address extends BaseEntity {
 
     @Column(nullable = false)
     private double longitude;
+
+    @Column(name = "is_default", nullable = false)
+    private boolean isDefault = false;
 }

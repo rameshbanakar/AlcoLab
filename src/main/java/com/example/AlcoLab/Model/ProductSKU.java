@@ -23,7 +23,7 @@ public class ProductSKU extends BaseEntity {
     private String brandName;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @Column(nullable = false,columnDefinition = "VARCHAR(50)")
     private AlcoholCategory category;
 
     @Column(nullable = false)
@@ -37,6 +37,8 @@ public class ProductSKU extends BaseEntity {
 
     @Column(nullable = false)
     private int stockQuantity;
+
+    boolean available;
 
     @Version
     private int version;
