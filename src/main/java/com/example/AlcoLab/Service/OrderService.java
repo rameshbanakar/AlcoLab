@@ -6,6 +6,7 @@ import com.example.AlcoLab.Exception.InsufficientStockException;
 import com.example.AlcoLab.Exception.InvalidOrderStateException;
 import com.example.AlcoLab.Exception.ResourceNotFoundException;
 import com.example.AlcoLab.Model.*;
+import com.example.AlcoLab.Model.enums.AgeVerificationStatus;
 import com.example.AlcoLab.Model.enums.OrderStatus;
 import com.example.AlcoLab.Model.enums.PaymentStatus;
 import com.example.AlcoLab.Repository.*;
@@ -31,10 +32,17 @@ public class OrderService {
     private final PaymentRepository paymentRepository;
     private final AgeVerificationRecordRepository ageVerificationRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final UserRepository userRepository;
 
 
     @Transactional
     public CustomerOrderResponseDto placeOrder(UUID customerId, PlaceOrderRequestDto request) {
+        boolean isVarifiedCustomer=userRepository.existsByIdAndAgeVerificationStatus(customerId,AgeVerificationStatus.VERIFIED);
+
+        if (!isVarifiedCustomer) {
+            throw new InvalidOrderStateException("Age verification is required before placing an order");
+        }
+
         Cart cart = cartRepository.findByCustomerId(customerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Cart not found for customer"));
 

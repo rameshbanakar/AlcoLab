@@ -2,6 +2,7 @@ package com.example.AlcoLab.Controller;
 
 import com.example.AlcoLab.DTO.User.UserRequestDto;
 import com.example.AlcoLab.DTO.User.UserResponseDto;
+import com.example.AlcoLab.DTO.User.VerifyAgeRequestDto;
 import com.example.AlcoLab.Model.enums.DeliveryPartnerStatus;
 import com.example.AlcoLab.Service.UserService;
 import jakarta.validation.Valid;
@@ -42,5 +43,12 @@ public class UserController {
             @PathVariable UUID partnerId,
             @RequestParam DeliveryPartnerStatus status) {
         return ResponseEntity.ok(userService.updatePartnerStatus(partnerId, status));
+    }
+
+    @PostMapping("/{userId}/verify-age")
+    public ResponseEntity<UserResponseDto> verifyAge(
+            @PathVariable UUID userId,
+            @Valid @RequestBody VerifyAgeRequestDto request) {
+        return ResponseEntity.ok(userService.verifyUserAge(userId, request.dateOfBirth()));
     }
 }

@@ -1,6 +1,7 @@
 package com.example.AlcoLab.Repository;
 
 import com.example.AlcoLab.Model.User;
+import com.example.AlcoLab.Model.enums.AgeVerificationStatus;
 import com.example.AlcoLab.Model.enums.DeliveryPartnerStatus;
 import com.example.AlcoLab.Model.enums.Role;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -15,6 +16,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     List<User> findByRole(Role role);
 
     boolean existsByEmail(String email);
+    boolean existsByIdAndAgeVerificationStatus(UUID id, AgeVerificationStatus status);
 
     List<User> findByRoleAndPartnerStatus(Role role, DeliveryPartnerStatus partnerStatus);
 }

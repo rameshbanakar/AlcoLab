@@ -1,5 +1,7 @@
 package com.example.AlcoLab.DTO.User;
 
+import com.example.AlcoLab.Model.User;
+import com.example.AlcoLab.Model.enums.AgeVerificationStatus;
 import com.example.AlcoLab.Model.enums.DeliveryPartnerStatus;
 import com.example.AlcoLab.Model.enums.KycStatus;
 import com.example.AlcoLab.Model.enums.Role;
@@ -14,5 +16,18 @@ public record UserResponseDto(
         Role role,
         KycStatus kycStatus,
         DeliveryPartnerStatus deliveryPartnerStatus,
-        boolean alcoholHandlingCertified
-) {}
+        AgeVerificationStatus ageVerificationStatus
+) {
+    public static UserResponseDto from(User user){
+        return new UserResponseDto(
+                user.getId(),
+                user.getName(),
+                user.getEmail(),
+                user.getPhoneNumber(),
+                user.getRole(),
+                user.getKycStatus(),
+                user.getPartnerStatus(),
+                user.getAgeVerificationStatus()
+        );
+    }
+}

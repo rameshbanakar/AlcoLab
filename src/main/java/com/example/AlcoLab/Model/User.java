@@ -1,5 +1,6 @@
 package com.example.AlcoLab.Model;
 
+import com.example.AlcoLab.Model.enums.AgeVerificationStatus;
 import com.example.AlcoLab.Model.enums.DeliveryPartnerStatus;
 import com.example.AlcoLab.Model.enums.KycStatus;
 import com.example.AlcoLab.Model.enums.Role;
@@ -41,5 +42,6 @@ public class User extends BaseEntity {
     @Enumerated(EnumType.STRING)
     private DeliveryPartnerStatus partnerStatus = DeliveryPartnerStatus.OFFLINE;
 
-    private boolean alcoholHandlingCertified = false;
+    @Enumerated(EnumType.STRING)
+    private AgeVerificationStatus ageVerificationStatus=AgeVerificationStatus.PENDING;
 }
