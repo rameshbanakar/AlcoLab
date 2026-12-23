@@ -1,7 +1,9 @@
 package com.example.AlcoLab.Controller;
 
-import com.example.AlcoLab.DTO.Order.OrderResponseDto;
+import com.example.AlcoLab.DTO.Order.CustomerOrderResponseDto;
+
 import com.example.AlcoLab.DTO.Order.PlaceOrderRequestDto;
+import com.example.AlcoLab.DTO.Order.StoreOrderResponseDto;
 import com.example.AlcoLab.Service.OrderService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -18,7 +20,7 @@ public class OrderController {
     private final OrderService orderService;
 
     @PostMapping
-    public ResponseEntity<OrderResponseDto> placeOrder(
+    public ResponseEntity<CustomerOrderResponseDto> placeOrder(
             @RequestParam UUID customerId,
             @Valid @RequestBody PlaceOrderRequestDto request) {
         return ResponseEntity.status(HttpStatus.CREATED)
@@ -26,27 +28,26 @@ public class OrderController {
     }
 
     @PostMapping("/{orderId}/accept")
-    public ResponseEntity<OrderResponseDto> acceptOrder(
+    public ResponseEntity<StoreOrderResponseDto> acceptOrder(
             @PathVariable UUID orderId,
             @RequestParam UUID storeOwnerId) {
         return ResponseEntity.ok(orderService.acceptByStore(orderId, storeOwnerId));
     }
 
     @PostMapping("/{orderId}/reject")
-    public ResponseEntity<OrderResponseDto> rejectOrder(
+    public ResponseEntity<StoreOrderResponseDto> rejectOrder(
             @PathVariable UUID orderId,
             @RequestParam String reason) {
         return ResponseEntity.ok(orderService.rejectByStore(orderId, reason));
     }
 
     @PostMapping("/{orderId}/ready")
-    public ResponseEntity<OrderResponseDto> markReady(@PathVariable UUID orderId) {
+    public ResponseEntity<StoreOrderResponseDto> markReady(@PathVariable UUID orderId) {
         return ResponseEntity.ok(orderService.markReadyForPickup(orderId));
     }
 
     @PostMapping("/{orderId}/out-for-delivery")
-    public ResponseEntity<OrderResponseDto> markOutForDelivery(@PathVariable UUID orderId) {
+    public ResponseEntity<StoreOrderResponseDto> markOutForDelivery(@PathVariable UUID orderId) {
         return ResponseEntity.ok(orderService.markOutForDelivery(orderId));
     }
-
 }

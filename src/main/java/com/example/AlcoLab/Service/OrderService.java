@@ -1,9 +1,7 @@
 package com.example.AlcoLab.Service;
 
 import com.example.AlcoLab.DTO.Address.AddressResponseDto;
-import com.example.AlcoLab.DTO.Order.OrderItemResponseDto;
-import com.example.AlcoLab.DTO.Order.OrderResponseDto;
-import com.example.AlcoLab.DTO.Order.PlaceOrderRequestDto;
+import com.example.AlcoLab.DTO.Order.*;
 import com.example.AlcoLab.Exception.InsufficientStockException;
 import com.example.AlcoLab.Exception.InvalidOrderStateException;
 import com.example.AlcoLab.Exception.ResourceNotFoundException;
@@ -13,13 +11,13 @@ import com.example.AlcoLab.Model.enums.PaymentStatus;
 import com.example.AlcoLab.Repository.*;
 import jakarta.transaction.Transactional;
 import lombok.AllArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
 import javax.naming.directory.InvalidAttributesException;
 import java.math.BigDecimal;
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
-import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -32,10 +30,11 @@ public class OrderService {
     private final ProductSkuRepository productSkuRepository;
     private final PaymentRepository paymentRepository;
     private final AgeVerificationRecordRepository ageVerificationRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
 
     @Transactional
-    public OrderResponseDto placeOrder(UUID customerId, PlaceOrderRequestDto request) {
+    public CustomerOrderResponseDto placeOrder(UUID customerId, PlaceOrderRequestDto request) {
         Cart cart = cartRepository.findByCustomerId(customerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Cart not found for customer"));
 
@@ -87,7 +86,15 @@ public class OrderService {
 
         order.setTotalAmount(totalAmount);
         order.setTotalVolumeMl(totalVolumeMl);
+
         Order savedOrder = orderRepository.save(order);
+
+        eventPublisher.publishEvent(new OrderPlacedEvent(
+                savedOrder.getId(),
+                savedOrder.getStore().getId(),
+                savedOrder.getStore().getName(),
+                savedOrder.getTotalAmount()
+        ));
 
         Payment payment = new Payment();
         payment.setOrder(savedOrder);
@@ -100,19 +107,30 @@ public class OrderService {
         cart.getItems().clear();
         cartRepository.save(cart);
 
-        return toOrderResponse(savedOrder, true);
+
+        return CustomerOrderResponseDto.from(savedOrder);
     }
 
     @Transactional
-    public OrderResponseDto acceptByStore(UUID orderId, UUID storeOwnerId) {
+    public StoreOrderResponseDto acceptByStore(UUID orderId, UUID storeOwnerId) {
         Order order = getOrder(orderId);
         verifyTransition(order.getStatus(), OrderStatus.PLACED, OrderStatus.ACCEPTED_BY_STORE);
         order.setStatus(OrderStatus.ACCEPTED_BY_STORE);
-        return toOrderResponse(orderRepository.save(order), false);
+        Order savedOrder=orderRepository.save(order);
+
+        eventPublisher.publishEvent(new OrderAcceptedEvent(
+                savedOrder.getId(),
+                savedOrder.getStore().getId(),
+                savedOrder.getStore().getName(),
+                savedOrder.getStore().getLatitude(),
+                savedOrder.getStore().getLongitude()
+        ));
+
+        return StoreOrderResponseDto.from(savedOrder);
     }
 
     @Transactional
-    public OrderResponseDto rejectByStore(UUID orderId, String reason) {
+    public StoreOrderResponseDto rejectByStore(UUID orderId, String reason) {
         Order order = getOrder(orderId);
 
         if (order.getStatus() != OrderStatus.PLACED) {
@@ -131,26 +149,28 @@ public class OrderService {
         order.setStatus(OrderStatus.REJECTED_BY_STORE);
         order.setCancellationReason(reason);
 
-        return toOrderResponse(orderRepository.save(order),false);
+        return StoreOrderResponseDto.from(orderRepository.save(order));
     }
 
     @Transactional
-    public OrderResponseDto markReadyForPickup(UUID orderId) {
+    public StoreOrderResponseDto markReadyForPickup(UUID orderId) {
         Order order = getOrder(orderId);
 
-        if (order.getStatus() != OrderStatus.ACCEPTED_BY_STORE) {
-            throw new InvalidOrderStateException(
-                    "Order must be ACCEPTED_BY_STORE before marking READY_FOR_PICKUP. Current status: "
-                            + order.getStatus()
-            );
-        }
+        if (order.getStatus() == OrderStatus.ACCEPTED_BY_STORE || order.getStatus() == OrderStatus.ASSIGN_TO_DELIVERY_PARTNER) {
+            order.setStatus(OrderStatus.READY_FOR_PICKUP);
+            return StoreOrderResponseDto.from(orderRepository.save(order));
 
-        order.setStatus(OrderStatus.READY_FOR_PICKUP);
-        return toOrderResponse(orderRepository.save(order),false);
+        }
+        throw new InvalidOrderStateException(
+                "Order must be ACCEPTED_BY_STORE before marking READY_FOR_PICKUP. Current status: "
+                        + order.getStatus()
+        );
+
+
     }
 
     @Transactional
-    public OrderResponseDto markOutForDelivery(UUID orderId) {
+    public StoreOrderResponseDto markOutForDelivery(UUID orderId) {
         Order order = getOrder(orderId);
 
         if (order.getStatus() != OrderStatus.READY_FOR_PICKUP) {
@@ -167,11 +187,11 @@ public class OrderService {
         }
 
         order.setStatus(OrderStatus.OUT_FOR_DELIVERY);
-        return toOrderResponse(orderRepository.save(order),false);
+        return StoreOrderResponseDto.from(orderRepository.save(order));
     }
 
     @Transactional
-    public OrderResponseDto initiateReturnAndRestock(UUID orderId, String reason) {
+    public Order initiateReturnAndRestock(UUID orderId, String reason) {
         Order order = getOrder(orderId);
         verifyTransition(order.getStatus(), OrderStatus.OUT_FOR_DELIVERY, OrderStatus.RETURNED_TO_STORE);
         order.setStatus(OrderStatus.RETURNED_TO_STORE);
@@ -180,10 +200,11 @@ public class OrderService {
         restockOrderItems(order);
         refundPaymentIfPresent(order.getId());
 
-        return toOrderResponse(orderRepository.save(order), false);
+        return orderRepository.save(order);
     }
 
-    public OrderResponseDto confirmDelivery(UUID orderId,String otp) throws InvalidAttributesException {
+    @Transactional
+    public Order confirmDelivery(UUID orderId, String otp) {
         Order order = getOrder(orderId);
         if (!Objects.equals(order.getDeliveryOtp(), otp)) {
             throw new InvalidOrderStateException("Invalid delivery OTP");
@@ -191,7 +212,7 @@ public class OrderService {
 
         verifyTransition(order.getStatus(), OrderStatus.OUT_FOR_DELIVERY, OrderStatus.DELIVERED);
         order.setStatus(OrderStatus.DELIVERED);
-        return toOrderResponse(orderRepository.save(order), false);
+        return orderRepository.save(order);
     }
 
     private void restockOrderItems(Order order) {
@@ -224,39 +245,6 @@ public class OrderService {
 
     private String generateOtp() {
         return String.valueOf(1000 + new SecureRandom().nextInt(9000));
-    }
-
-    private OrderResponseDto toOrderResponse(Order order, boolean includeOtp) {
-        List<OrderItemResponseDto> items = order.getItems().stream()
-                .map(i -> new OrderItemResponseDto(
-                        i.getId(),
-                        i.getProductSku().getId(),
-                        i.getProductSku().getBrandName(),
-                        i.getQuantity(),
-                        i.getUnitPrice(),
-                        i.getUnitVolumeMl()
-                ))
-                .toList();
-
-        Address a = order.getDeliveryAddress();
-        AddressResponseDto addressDto = new AddressResponseDto(
-                a.getId(), a.getLabel(), a.getStreet(), a.getCity(), a.getPincode(), a.getLatitude(), a.getLongitude(),a.isDefault()
-        );
-
-        return new OrderResponseDto(
-                order.getId(),
-                order.getCustomer().getId(),
-                order.getStore().getId(),
-                order.getDeliveryPartner() != null ? order.getDeliveryPartner().getId() : null,
-                addressDto,
-                order.getStatus(),
-                order.getTotalAmount(),
-                order.getTotalVolumeMl(),
-                includeOtp ? order.getDeliveryOtp() : null,
-                order.getFailureReason(),
-                items,
-                order.getCreatedAt()
-        );
     }
 
 

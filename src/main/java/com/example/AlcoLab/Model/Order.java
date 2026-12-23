@@ -34,7 +34,7 @@ public class Order extends BaseEntity {
     private Address deliveryAddress;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @Column(nullable = false,columnDefinition = "VARCHAR(50)")
     private OrderStatus status = OrderStatus.PLACED;
 
     @Column(nullable = false)

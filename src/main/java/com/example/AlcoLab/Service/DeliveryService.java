@@ -4,7 +4,8 @@ import com.example.AlcoLab.DTO.Compliance.AgeVerificationResponseDto;
 import com.example.AlcoLab.DTO.Delivery.DeliverOrderRequestDto;
 import com.example.AlcoLab.DTO.Delivery.DeliveryFailureRequestDto;
 import com.example.AlcoLab.DTO.Delivery.DeliveryOfferResponseDto;
-import com.example.AlcoLab.DTO.Order.OrderResponseDto;
+
+import com.example.AlcoLab.DTO.Order.PartnerOrderResponseDto;
 import com.example.AlcoLab.Exception.InvalidOrderStateException;
 import com.example.AlcoLab.Exception.ResourceNotFoundException;
 import com.example.AlcoLab.Model.AgeVerificationRecord;
@@ -14,11 +15,13 @@ import com.example.AlcoLab.Model.User;
 import com.example.AlcoLab.Model.enums.DeliveryPartnerStatus;
 import com.example.AlcoLab.Model.enums.OfferStatus;
 import com.example.AlcoLab.Model.enums.OrderStatus;
+import com.example.AlcoLab.Model.enums.Role;
 import com.example.AlcoLab.Repository.AgeVerificationRecordRepository;
 import com.example.AlcoLab.Repository.DeliveryOfferRepository;
 import com.example.AlcoLab.Repository.OrderRepository;
 import com.example.AlcoLab.Repository.UserRepository;
 import lombok.AllArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,6 +30,7 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 
 @Service
+@Slf4j
 @AllArgsConstructor
 public class DeliveryService {
     private final DeliveryOfferRepository offerRepository;
@@ -61,51 +65,47 @@ public class DeliveryService {
     }
 
     @Transactional
-    public DeliveryOfferResponseDto acceptOffer(UUID offerId, UUID partnerId) {
-        DeliveryOffer offer = offerRepository.findById(offerId)
-                .orElseThrow(() -> new ResourceNotFoundException("Delivery offer not found: " + offerId));
+    public PartnerOrderResponseDto acceptOrder(UUID orderId, UUID partnerId) {
+        User partner = userRepository.findById(partnerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Delivery partner not found: " + partnerId));
 
-        if (!offer.getDeliveryPartner().getId().equals(partnerId)) {
-            throw new InvalidOrderStateException("This offer does not belong to the partner");
+        if (partner.getRole() != Role.DELIVERY_PARTNER) {
+            throw new InvalidOrderStateException("User is not a delivery partner");
         }
 
-        if (offer.getStatus() != OfferStatus.PENDING || offer.getExpiresAt().isBefore(LocalDateTime.now())) {
-            offer.setStatus(OfferStatus.EXPIRED);
-            offerRepository.save(offer);
-            throw new InvalidOrderStateException("Offer is no longer valid");
+        if (partner.getPartnerStatus() != DeliveryPartnerStatus.AVAILABLE) {
+            throw new InvalidOrderStateException("Partner is not currently available");
         }
 
-        Order order = offer.getOrder();
-        if (order.getDeliveryPartner() != null) {
-            throw new InvalidOrderStateException("Order is already assigned to another partner");
+        // Atomic conditional UPDATE in MySQL — prevents two riders from winning the same order
+        int updatedRows = orderRepository.assignDeliveryPartnerIfUnassigned(
+                orderId,
+                partner,
+                OrderStatus.ACCEPTED_BY_STORE,
+                OrderStatus.ASSIGN_TO_DELIVERY_PARTNER // replace with your actual enum value if different
+        );
+
+        if (updatedRows == 0) {
+            throw new InvalidOrderStateException("Order is already assigned to another partner or not ready for pickup");
         }
 
-        User partner = offer.getDeliveryPartner();
         partner.setPartnerStatus(DeliveryPartnerStatus.ON_DELIVERY);
         userRepository.save(partner);
 
-        order.setDeliveryPartner(partner);
-        orderRepository.save(order);
+        Order updatedOrder = orderRepository.findById(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException("Order not found: " + orderId));
 
-        offer.setStatus(OfferStatus.ACCEPTED);
-        return toOfferDto(offerRepository.save(offer));
+        return PartnerOrderResponseDto.from(updatedOrder); // replace with your existing Order -> OrderResponseDto mapper
     }
 
-    @Transactional
-    public void rejectOffer(UUID offerId, UUID partnerId) {
-        DeliveryOffer offer = offerRepository.findById(offerId)
-                .orElseThrow(() -> new ResourceNotFoundException("Delivery offer not found: " + offerId));
-
-        if (!offer.getDeliveryPartner().getId().equals(partnerId)) {
-            throw new InvalidOrderStateException("This offer does not belong to the partner");
+    @Transactional(readOnly = true)
+    public void rejectOrder(UUID orderId, UUID partnerId) {
+        // Optional: verify the order exists
+        if (!orderRepository.existsById(orderId)) {
+            throw new ResourceNotFoundException("Order not found: " + orderId);
         }
 
-        if (offer.getStatus() != OfferStatus.PENDING) {
-            throw new InvalidOrderStateException("Only PENDING offers can be rejected");
-        }
-
-        offer.setStatus(OfferStatus.REJECTED);
-        offerRepository.save(offer);
+        log.info("Delivery partner {} rejected order {}", partnerId, orderId);
     }
 
     @Transactional
@@ -155,31 +155,31 @@ public class DeliveryService {
     }
 
     @Transactional
-    public OrderResponseDto completeDelivery(UUID orderId, UUID partnerId, DeliverOrderRequestDto request) throws InvalidAttributesException {
+    public PartnerOrderResponseDto completeDelivery(UUID orderId, UUID partnerId, DeliverOrderRequestDto request) throws InvalidAttributesException {
         Order order = getOrder(orderId);
         validateAssignedPartner(order, partnerId);
 
-        OrderResponseDto response = orderService.confirmDelivery(orderId, request.otp());
+        Order deliveredOrder = orderService.confirmDelivery(orderId, request.otp());
 
         User partner = order.getDeliveryPartner();
         partner.setPartnerStatus(DeliveryPartnerStatus.AVAILABLE);
         userRepository.save(partner);
 
-        return response;
+        return PartnerOrderResponseDto.from(deliveredOrder);
     }
 
     @Transactional
-    public OrderResponseDto failDeliveryAndReturn(UUID orderId, UUID partnerId, DeliveryFailureRequestDto request) {
+    public PartnerOrderResponseDto failDeliveryAndReturn(UUID orderId, UUID partnerId, DeliveryFailureRequestDto request) {
         Order order = getOrder(orderId);
         validateAssignedPartner(order, partnerId);
 
-        OrderResponseDto response = orderService.initiateReturnAndRestock(orderId, request.reason());
+        Order returnedOrder = orderService.initiateReturnAndRestock(orderId, request.reason());
 
         User partner = order.getDeliveryPartner();
         partner.setPartnerStatus(DeliveryPartnerStatus.AVAILABLE);
         userRepository.save(partner);
 
-        return response;
+        return PartnerOrderResponseDto.from(returnedOrder);
     }
 
     private void validateAssignedPartner(Order order, UUID partnerId) {
